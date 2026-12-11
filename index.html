@@ -4876,26 +4876,40 @@ Check your Browserslist config to be sure that your targets are set up correctly
       const key = await dlSugKey();
       const topic = await dlSugTopic();
       const clients = dlAcctClients();
+      // 115) "저장된 글 없음"과 "불러오기 실패"를 구분한다. retained 메시지가 없는 토픽은 메시지가 아예 안 오기 때문에,
+      // 연결은 됐는데 일정 시간 무소식이면 비어 있는 것으로 본다. 레지스트리 조회와 같은 상태 방식: got | empty | dead.
+      const states = clients.map(() => 'pending');
+      let result = null;
       try {
-        const payload = await new Promise(resolve => {
-          let done = false;
-          const finish = v => { if (!done) { done = true; resolve(v); } };
-          let pending = clients.length;
-          clients.forEach(c => {
-            const bail = setTimeout(() => { if (--pending <= 0) finish(null); }, 3500);
-            c.on('connect', () => c.subscribe(topic));
-            c.on('message', async (t, msg) => {
-              clearTimeout(bail);
-              try { finish(await dlAcctDecrypt(key, new TextDecoder().decode(msg))); } catch (e) { finish(null); }
+        await new Promise(resolve => {
+          let settled = false;
+          const done = () => { if (!settled) { settled = true; resolve(); } };
+          const finish = () => { if (!settled && states.every(s => s !== 'pending')) done(); };
+          setTimeout(done, 9000);
+          clients.forEach((c, i) => {
+            const connBail = setTimeout(() => { if (states[i] === 'pending') { states[i] = 'dead'; finish(); } }, 3500);
+            c.on('connect', () => {
+              clearTimeout(connBail);
+              try { c.subscribe(topic); } catch (e) {}
+              setTimeout(() => { if (states[i] === 'pending') { states[i] = 'empty'; finish(); } }, 3000);
             });
-            c.on('error', () => { clearTimeout(bail); if (--pending <= 0) finish(null); });
+            c.on('message', async (t, msg) => {
+              clearTimeout(connBail);
+              if (states[i] !== 'pending') return;
+              try {
+                const data = JSON.parse(await dlAcctDecrypt(key, new TextDecoder().decode(msg)));
+                if (data && Array.isArray(data.posts)) { states[i] = 'got'; result = data; done(); }
+                else { states[i] = 'dead'; finish(); }
+              } catch (e) { states[i] = 'dead'; finish(); }
+            });
+            c.on('error', () => { clearTimeout(connBail); if (states[i] === 'pending') { states[i] = 'dead'; finish(); } });
+            c.on('close', () => { clearTimeout(connBail); if (states[i] === 'pending') { states[i] = 'dead'; finish(); } });
           });
-          setTimeout(() => finish(null), 9000);
+          if (!clients.length) done();
         });
-        if (!payload) return null; // 114) 저장소에서 아무것도 못 받으면 빈 목록이 아니라 실패(null)
-        const data = JSON.parse(payload);
-        if (!data || !Array.isArray(data.posts)) return { posts: [] };
-        return data;
+        if (result) return result;
+        if (states.some(s => s === 'empty')) return { posts: [] };
+        return null;
       } finally {
         clients.forEach(c => { try { c.end(true); } catch (e) {} });
       }
@@ -5361,7 +5375,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.78', code: 88 };
+    window.DL_VERSION = { name: '2.9.79', code: 89 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
