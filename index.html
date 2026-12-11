@@ -4892,7 +4892,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
           });
           setTimeout(() => finish(null), 9000);
         });
-        if (!payload) return { posts: [] };
+        if (!payload) return null; // 114) 저장소에서 아무것도 못 받으면 빈 목록이 아니라 실패(null)
         const data = JSON.parse(payload);
         if (!data || !Array.isArray(data.posts)) return { posts: [] };
         return data;
@@ -4905,17 +4905,20 @@ Check your Browserslist config to be sure that your targets are set up correctly
       const topic = await dlSugTopic();
       const payload = await dlAcctEncrypt(key, JSON.stringify(data));
       const clients = dlAcctClients();
+      // 114) 게시 확인: 타임아웃을 성공으로 처리하지 않는다. 최소 1개 브로커에서 PUBACK(발행 콜백)을 받아야 true
+      let ok = false;
       try {
         await Promise.all(clients.map(c => new Promise(resolve => {
           const bail = setTimeout(resolve, 5000);
           c.on('connect', () => {
-            c.publish(topic, payload, { retain: true, qos: 1 }, () => { clearTimeout(bail); resolve(); });
+            c.publish(topic, payload, { retain: true, qos: 1 }, (err) => { clearTimeout(bail); if (!err) ok = true; resolve(); });
           });
           c.on('error', () => { clearTimeout(bail); resolve(); });
         })));
       } finally {
         clients.forEach(c => { try { c.end(true); } catch (e) {} });
       }
+      return ok;
     }
     function dlRenderSuggestEntry() {
       const box = document.getElementById('suggestEntry');
@@ -4962,6 +4965,10 @@ Check your Browserslist config to be sure that your targets are set up correctly
       setTimeout(() => { content.classList.remove('translate-y-full'); }, 10);
       try {
         const data = await dlSugFetch();
+        if (!data) { // 114) 불러오기 실패: 빈 목록으로 속이지 않고 실패 문구를 보여준다
+          document.getElementById('sugList').innerHTML = '<p class="text-xs text-rose-500 text-center py-6">불러오지 못했어요. 네트워크를 확인하고 다시 열어보세요.</p>';
+          return;
+        }
         dlSugPosts = data.posts;
       } catch (e) { dlSugPosts = dlSugPosts || []; }
       dlSugRenderList();
@@ -5015,8 +5022,16 @@ Check your Browserslist config to be sure that your targets are set up correctly
       btn.disabled = true; btn.textContent = '등록 중…';
       try {
         const data = await dlSugFetch();
+        if (!data) { // 114) 기존 목록을 못 불러왔으면 등록 중단 — 빈 목록에 새 글만 올리면 기존 글이 통째로 지워진다
+          showToast('등록하지 못했어요. 네트워크를 확인해주세요', '⚠️');
+          return;
+        }
         data.posts.unshift({ id: 'sg' + Date.now(), ts: Date.now(), authorId: dlSession.id, authorName: dlSession.name, authorEmoji: dlSession.emoji, title: title, body: body, photo: dlSugPhoto });
-        await dlSugPublish(data);
+        const saved = await dlSugPublish(data);
+        if (!saved) { // 114) 저장이 확인되지 않았으면 성공으로 처리하지 않는다 — 폼을 유지하고 알림도 안 간다
+          showToast('등록하지 못했어요. 네트워크를 확인해주세요', '⚠️');
+          return;
+        }
         dlSugPosts = data.posts;
         document.getElementById('sugTitle').value = '';
         document.getElementById('sugBody').value = '';
@@ -5032,8 +5047,10 @@ Check your Browserslist config to be sure that your targets are set up correctly
     async function dlSugDelete(id) {
       try {
         const data = await dlSugFetch();
+        if (!data) { showToast('삭제하지 못했어요. 네트워크를 확인해주세요', '⚠️'); return; }
         data.posts = data.posts.filter(p => p.id !== id);
-        await dlSugPublish(data);
+        const saved = await dlSugPublish(data);
+        if (!saved) { showToast('삭제하지 못했어요. 네트워크를 확인해주세요', '⚠️'); return; }
         dlSugPosts = data.posts;
         dlSugRenderList();
         showToast('삭제했어요', '🗑️');
@@ -5344,7 +5361,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.77', code: 87 };
+    window.DL_VERSION = { name: '2.9.78', code: 88 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -5499,10 +5516,12 @@ Check your Browserslist config to be sure that your targets are set up correctly
     async function dlSugMutate(postId, fn) {
       try {
         const data = await dlSugFetch();
+        if (!data) { showToast('처리하지 못했어요. 네트워크를 확인해주세요', '⚠️'); return; }
         const post = data.posts.find(p => p.id === postId);
         if (!post) { showToast('글을 찾지 못했어요', '⚠️'); return; }
         fn(post);
-        await dlSugPublish(data);
+        const saved = await dlSugPublish(data);
+        if (!saved) { showToast('처리하지 못했어요. 네트워크를 확인해주세요', '⚠️'); return; }
         dlSugPosts = data.posts;
         dlSugRenderList();
       } catch (e) { showToast('처리하지 못했어요', '⚠️'); }
