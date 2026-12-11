@@ -4628,11 +4628,12 @@ Check your Browserslist config to be sure that your targets are set up correctly
       try { syncStore.set('duolog_feed', JSON.stringify(dlFeed.slice(0, 120))); } catch (e) {}
       dlUpdateNotifBadge();
     }
-    function dlFeedPush(type, text) {
+    function dlFeedPush(type, text, target) {
       try {
-        dlFeed.unshift({ id: 'f' + Date.now() + Math.floor(Math.random() * 1e4), ts: Date.now(), actor: dlMySlot(), type: type, text: text });
+        dlFeed.unshift({ id: 'f' + Date.now() + Math.floor(Math.random() * 1e4), ts: Date.now(), actor: dlMySlot(), type: type, text: text, target: (target && target.kind && target.id) ? { kind: target.kind, id: target.id } : null });
         dlFeed = dlFeed.slice(0, 120);
         dlFeedSave();
+        if (type === 'comment' && dlFeed[0]) dlNotifyPush(dlFeed[0]);
       } catch (e) {}
     }
     function dlFeedReadTs() { return parseInt(syncStore.get('duolog_feed_read') || '0', 10) || 0; }
@@ -4661,10 +4662,12 @@ Check your Browserslist config to be sure that your targets are set up correctly
       box.innerHTML = dlFeed.filter(f => f.type !== 'suggest' || dlIsAdmin()).slice(0, 60).map(f => {
         const p = duoProfile[f.actor] || { name: f.actor, emoji: '👤' };
         const unread = f.actor !== me && f.ts > rt;
-        return '<div class="flex items-start gap-2.5 rounded-2xl px-3 py-2.5 ' + (unread ? 'bg-indigo-50/70' : 'bg-gray-50') + '">' +
+        const go = !!(f.target && f.target.kind && f.target.id);
+        return '<div' + (go ? ' onclick="dlNotifGo(\'' + String(f.id).replace(/'/g, '') + '\')"' : '') + ' class="flex items-start gap-2.5 rounded-2xl px-3 py-2.5 ' + (unread ? 'bg-indigo-50/70' : 'bg-gray-50') + (go ? ' cursor-pointer active:scale-[0.98] transition' : '') + '">' +
           '<span class="text-base flex-shrink-0 mt-0.5">' + dlFeedIcon(f.type) + '</span>' +
           '<div class="flex-1 min-w-0"><p class="text-xs text-gray-700 break-words"><b>' + escapeHtml(p.name) + '</b> ' + escapeHtml(f.text) + '</p>' +
           '<p class="text-[10px] text-gray-300 mt-0.5">' + (typeof commentTimeText === 'function' ? commentTimeText(f.ts) : '') + '</p></div>' +
+          (go ? '<span class="text-base text-gray-300 flex-shrink-0 mt-0.5">›</span>' : '') +
           (unread ? '<span class="w-1.5 h-1.5 rounded-full bg-rose-500 flex-shrink-0 mt-1.5"></span>' : '') + '</div>';
       }).join('');
     }
@@ -4693,7 +4696,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
         const it = dlCommentTarget();
         if (it && it.comments && it.comments.length > before) {
           const c = it.comments[it.comments.length - 1];
-          dlFeedPush('comment', "님이 '" + it.title + "'에 댓글을 남겼어요: " + c.text);
+          dlFeedPush('comment', "님이 '" + it.title + "'에 댓글을 남겼어요: " + c.text, { kind: (typeof commentTargetKind !== 'undefined' ? commentTargetKind : 'item'), id: commentTargetId });
         }
       } catch (err) {}
       return r;
@@ -4705,7 +4708,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
       const r = _origCheer52.apply(this, arguments);
       try {
         const it = items.find(x => x.id === id);
-        if (it && (it.cheers || 0) > before) dlFeedPush('cheer', "님이 '" + it.title + "'에 응원을 보냈어요");
+        if (it && (it.cheers || 0) > before) dlFeedPush('cheer', "님이 '" + it.title + "'에 응원을 보냈어요", { kind: 'item', id: id });
       } catch (err) {}
       return r;
     };
@@ -5375,7 +5378,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.79', code: 89 };
+    window.DL_VERSION = { name: '2.9.80', code: 90 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6131,7 +6134,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
         setTimeout(() => bubble.remove(), 800);
       } catch (e) {}
       renderBuckets();
-      try { if (typeof dlFeedPush === 'function') dlFeedPush('cheer', "님이 '" + b.title + "'에 응원을 보냈어요"); } catch (e) {}
+      try { if (typeof dlFeedPush === 'function') dlFeedPush('cheer', "님이 '" + b.title + "'에 응원을 보냈어요", { kind: 'bucket', id: id }); } catch (e) {}
       showToast('버킷에 응원을 보냈어요! 💌', '✨');
     }
     // 낡은 스냅샷이 와도 로컬 버킷 공감 증가분 유지 (2.9.72 일정 공감 max 복원과 같은 패턴)
@@ -6149,6 +6152,33 @@ Check your Browserslist config to be sure that your targets are set up correctly
       } catch (e) {}
       return r;
     };
+  
+    // ===== 116) 알림 탭 이동 (2.9.80) =====
+    // 댓글·응원 알림을 누르면 해당 항목으로 이동한다. 댓글 알림은 댓글 모달까지 연다.
+    // dlNotifyPush는 푸시 중계(Cloudflare Worker) 밑작업: DL_PUSH_URL이 없으면 no-op이다.
+    function dlNotifyPush(entry) {
+      try {
+        const url = (typeof DL_PUSH_URL !== 'undefined' && DL_PUSH_URL) ? DL_PUSH_URL : '';
+        if (!url || !entry || entry.type !== 'comment' || !entry.target) return;
+        fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: entry.actor === 'p1' ? 'p2' : 'p1', type: entry.type, kind: entry.target.kind, id: entry.target.id, text: entry.text }) }).catch(function () {});
+      } catch (e) {}
+    }
+    function dlNotifGo(feedId) {
+      try {
+        const f = dlFeed.find(function (x) { return x.id === feedId; });
+        if (!f || !f.target || !f.target.kind || !f.target.id) return;
+        closeNotifs();
+        if (f.target.kind === 'bucket') {
+          if (typeof switchTab === 'function') switchTab('bucket');
+          if (f.type === 'comment' && typeof openBucketComments === 'function') setTimeout(function () { openBucketComments(f.target.id); }, 200);
+          return;
+        }
+        const it = (typeof items !== 'undefined' ? items : []).find(function (x) { return x.id === f.target.id; });
+        if (it && it.date && typeof selectDate === 'function') selectDate(it.date);
+        if (typeof switchTab === 'function') switchTab('schedule');
+        if (f.type === 'comment' && typeof openComments === 'function') setTimeout(function () { openComments(f.target.id, 'item'); }, 200);
+      } catch (e) {}
+    }
   
     // ===== 106) 델타 동기화 A단계 (dual) =====
     let dlDeltaClients106 = [];
