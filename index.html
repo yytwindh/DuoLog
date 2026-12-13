@@ -5378,7 +5378,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.80', code: 90 };
+    window.DL_VERSION = { name: '2.9.81', code: 91 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6179,6 +6179,232 @@ Check your Browserslist config to be sure that your targets are set up correctly
         if (f.type === 'comment' && typeof openComments === 'function') setTimeout(function () { openComments(f.target.id, 'item'); }, 200);
       } catch (e) {}
     }
+  
+    // ===== 117) 댓글 푸시 알림 (2.9.81) =====
+    // 아이폰: 웹 푸시(서비스 워커 + Worker 중계), 안드로이드: 네이티브 서비스에 동기화 정보 전달.
+    // 알림 문구는 댓글 내용 표시 (2026-12-13 동호 결정).
+    const DL_PUSH_URL = 'https://duolog-push.yytwindh.workers.dev';
+    const DL_VAPID_PUBLIC = 'BNhglAhvGydxkCt6i84dT_-mhq47iY33OD3Whu9tZ2I63Vb158wsVg5lw42iLvZzEKmm46DERuMWXY5_Zshw6RA';
+
+    // 댓글 저장 확인 후 중계 서버로 푸시 발송 요청 (116의 no-op 훅 교체)
+    function dlNotifyPush(entry) {
+      try {
+        if (!entry || entry.type !== 'comment' || !entry.target || !syncCode) return;
+        const to = entry.actor === 'p1' ? 'p2' : 'p1';
+        const marker = '댓글을 남겼어요: ';
+        const text = String(entry.text || '');
+        const idx = text.indexOf(marker);
+        const body = idx >= 0 ? text.slice(idx + marker.length) : '댓글을 남겼어요';
+        let title = 'DuoLog';
+        try { const me = duoProfile[entry.actor]; if (me && me.name) title = me.name; } catch (e) {}
+        sha256hex(syncCode + ':' + to).then(function (proof) {
+          fetch(DL_PUSH_URL + '/notify', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ to: to, proof: proof, title: title, body: body, kind: entry.target.kind, id: entry.target.id, type: 'comment' })
+          }).catch(function () {});
+        }).catch(function () {});
+      } catch (e) {}
+    }
+
+    // 푸시·알림 탭 공통 이동. 데이터 로딩 전이라 항목을 못 찾으면 false (호출자가 재시도)
+    function dlGoTarget(kind, id, type) {
+      try {
+        if (!kind || id == null || id === '') return false;
+        if (kind === 'bucket') {
+          if (typeof switchTab === 'function') switchTab('bucket');
+          const b = (typeof buckets !== 'undefined' ? buckets : []).find(function (x) { return String(x.id) === String(id); });
+          if (type === 'comment' && typeof openBucketComments === 'function') {
+            const bid = b ? b.id : id;
+            setTimeout(function () { openBucketComments(bid); }, 200);
+          }
+          return true;
+        }
+        if (kind === 'money') {
+          if (typeof switchTab === 'function') switchTab('money');
+          return true;
+        }
+        const it = (typeof items !== 'undefined' ? items : []).find(function (x) { return String(x.id) === String(id); });
+        if (!it) return false;
+        if (it.date && typeof selectDate === 'function') selectDate(it.date);
+        if (typeof switchTab === 'function') switchTab('schedule');
+        if (type === 'comment' && typeof openComments === 'function') setTimeout(function () { openComments(it.id, 'item'); }, 200);
+        return true;
+      } catch (e) { return false; }
+    }
+    function dlGoTargetRetry(kind, id, type, attempts) {
+      if (dlGoTarget(kind, id, type)) return;
+      if (attempts > 0) setTimeout(function () { dlGoTargetRetry(kind, id, type, attempts - 1); }, 1000);
+    }
+    // 116의 dlNotifGo 교체: 공통 이동 함수 사용, 삭제된 일정은 탭 이동만
+    function dlNotifGo(feedId) {
+      try {
+        const f = dlFeed.find(function (x) { return x.id === feedId; });
+        if (!f || !f.target || !f.target.kind || !f.target.id) return;
+        closeNotifs();
+        if (!dlGoTarget(f.target.kind, f.target.id, f.type) && f.target.kind === 'item') {
+          if (typeof switchTab === 'function') switchTab('schedule');
+        }
+      } catch (e) {}
+    }
+
+    function dlPushSupported() {
+      return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window);
+    }
+    function dlUrlBase64ToUint8Array(base64String) {
+      const padding = '='.repeat((4 - base64String.length % 4) % 4);
+      const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+      const raw = atob(base64);
+      const out = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      return out;
+    }
+    function dlPushPost(path, payload) {
+      return fetch(DL_PUSH_URL + path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).then(function (r) { return r.json(); });
+    }
+    function dlPushRegisterSubscription(sub) {
+      const slot = dlMySlot();
+      if (!slot || !syncCode) return Promise.resolve();
+      return sha256hex(syncCode + ':' + slot).then(function (proof) {
+        return dlPushPost('/subscribe', { slot: slot, proof: proof, subscription: sub.toJSON() });
+      });
+    }
+    function dlPushSubscribe(reg) {
+      return reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: dlUrlBase64ToUint8Array(DL_VAPID_PUBLIC)
+      }).then(dlPushRegisterSubscription);
+    }
+    function dlPushEnable() {
+      try {
+        Notification.requestPermission().then(function (perm) {
+          if (perm !== 'granted') {
+            showToast('알림 권한이 필요해요', '🔔');
+            dlRenderPushBox();
+            return;
+          }
+          navigator.serviceWorker.ready.then(dlPushSubscribe).then(function () {
+            showToast('댓글 푸시 알림을 켰어요', '🔔');
+            dlRenderPushBox();
+          }).catch(function () { showToast('푸시 등록에 실패했어요', '⚠️'); });
+        }).catch(function () {});
+      } catch (e) {}
+    }
+    function dlPushDisable() {
+      try {
+        navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); })
+          .then(function (sub) {
+            const slot = dlMySlot();
+            const done = function () { showToast('댓글 푸시 알림을 껐어요', '🔕'); dlRenderPushBox(); };
+            if (!sub) { done(); return; }
+            sub.unsubscribe().then(function () {
+              if (slot && syncCode) {
+                sha256hex(syncCode + ':' + slot).then(function (proof) {
+                  dlPushPost('/unsubscribe', { slot: slot, proof: proof }).catch(function () {});
+                }).catch(function () {});
+              }
+              done();
+            }).catch(done);
+          }).catch(function () {});
+      } catch (e) {}
+    }
+    // 권한이 이미 허용돼 있으면 구독을 새로고침해 서버에 다시 등록 (구독 교체 대비)
+    function dlPushRefreshSubscription() {
+      try {
+        if (!dlPushSupported() || Notification.permission !== 'granted') return;
+        navigator.serviceWorker.ready.then(function (reg) {
+          return reg.pushManager.getSubscription().then(function (sub) {
+            if (sub) return dlPushRegisterSubscription(sub);
+            return dlPushSubscribe(reg);
+          });
+        }).catch(function () {});
+      } catch (e) {}
+    }
+    function dlRenderPushBox() {
+      const card = document.querySelector('#modalProfile > div');
+      if (!card) return;
+      let box = document.getElementById('myPushBox');
+      if (!dlPushSupported()) { if (box) box.remove(); return; }
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'myPushBox';
+        box.className = 'mt-5 p-3.5 rounded-2xl bg-gray-50 border border-gray-100 text-left';
+        const versionLine = document.getElementById('dlVersionLine');
+        if (versionLine) card.insertBefore(box, versionLine); else card.appendChild(box);
+      }
+      const desc = '<p class="text-xs font-bold text-gray-700 mb-1">🔔 댓글 푸시 알림</p>'
+        + '<p class="text-[11px] text-gray-500 leading-relaxed mb-2.5">댓글이 달리면 앱을 안 열고 있어도 알림이 와요. 알림을 누르면 그 댓글창으로 바로 이동해요.</p>';
+      if (Notification.permission === 'denied') {
+        box.innerHTML = desc + '<p class="text-[11px] text-rose-500 leading-relaxed">알림이 차단돼 있어요. 아이폰 설정에서 DuoLog 알림을 허용해주세요.</p>';
+        return;
+      }
+      box.innerHTML = desc + '<button type="button" onclick="dlPushEnable()" class="w-full py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white border border-indigo-600">켜기</button>';
+      navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+        if (sub && Notification.permission === 'granted' && document.getElementById('myPushBox') === box) {
+          box.innerHTML = desc + '<div class="flex items-center gap-2"><span class="text-[11px] font-bold text-emerald-600">✓ 켜져 있어요</span>'
+            + '<button type="button" onclick="dlPushDisable()" class="ml-auto px-4 py-2 rounded-xl text-xs font-semibold bg-white text-gray-600 border border-gray-200">끄기</button></div>';
+        }
+      }).catch(function () {});
+    }
+    const _origRenderAcct117 = dlRenderAccountBox;
+    dlRenderAccountBox = function () {
+      const r = _origRenderAcct117.apply(this, arguments);
+      try { dlRenderPushBox(); } catch (e) {}
+      try { dlPushBridgeSync(); } catch (e) {}
+      return r;
+    };
+
+    // 안드로이드 셸(v3.3+)에 동기화 정보 전달 — 네이티브 댓글 알림 서비스가 사용
+    function dlPushBridgeSync() {
+      try {
+        if (!window.DuoLogNative || !syncCode) return;
+        const slot = dlMySlot();
+        if (!slot) return;
+        let partnerName = '';
+        try {
+          const other = duoProfile[slot === 'p1' ? 'p2' : 'p1'];
+          if (other && other.name) partnerName = other.name;
+        } catch (e) {}
+        DuoLogNative.setSyncInfo(syncCode, slot, partnerName);
+      } catch (e) {}
+    }
+    function dlClearBadge() {
+      try { if (navigator.clearAppBadge) navigator.clearAppBadge().catch(function () {}); } catch (e) {}
+      try { if (window.caches) caches.delete('duolog-badge').catch(function () {}); } catch (e) {}
+    }
+    let dlPushInitDone = false;
+    function dlPushAfterSync() {
+      dlPushBridgeSync();
+      setTimeout(dlPushBridgeSync, 5000);
+      setTimeout(dlPushBridgeSync, 15000);
+      if (dlPushInitDone) { dlPushRefreshSubscription(); return; }
+      dlPushInitDone = true;
+      dlClearBadge();
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) dlClearBadge(); });
+      if (dlPushSupported()) {
+        navigator.serviceWorker.register('sw.js').then(function () { dlPushRefreshSubscription(); }).catch(function () {});
+        navigator.serviceWorker.addEventListener('message', function (e) {
+          const d = e.data || {};
+          if (d.type === 'duolog-push-nav') dlGoTargetRetry(d.kind, d.id, d.notifType, 10);
+        });
+      }
+      try {
+        const q = new URLSearchParams(location.search);
+        const k = q.get('pushKind'), i = q.get('pushId'), t = q.get('pushType');
+        if (k && i) {
+          history.replaceState(null, '', location.pathname);
+          dlGoTargetRetry(k, i, t || 'comment', 15);
+        }
+      } catch (e) {}
+    }
+    const _origConnectSync117 = connectSync;
+    connectSync = function (code) {
+      const r = _origConnectSync117.apply(this, arguments);
+      try { dlPushAfterSync(); } catch (e) {}
+      return r;
+    };
   
     // ===== 106) 델타 동기화 A단계 (dual) =====
     let dlDeltaClients106 = [];
