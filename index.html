@@ -5378,7 +5378,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.83', code: 93 };
+    window.DL_VERSION = { name: '2.9.84', code: 94 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6467,6 +6467,29 @@ Check your Browserslist config to be sure that your targets are set up correctly
           }
           dlRenderPushBox();
         }, 3000);
+      } catch (e) {}
+    };
+  
+    // ===== 120) 푸시 진단 줄 (2.9.84, 임시) =====
+    const _origRenderPushBox120 = dlRenderPushBox;
+    dlRenderPushBox = function () {
+      _origRenderPushBox120.apply(this, arguments);
+      try {
+        if (!window.DuoLogNative || !DuoLogNative.getPushStatus) return;
+        const box = document.getElementById('myPushBox');
+        if (!box) return;
+        let st = {};
+        try { st = JSON.parse(DuoLogNative.getPushStatus() || '{}'); } catch (e) {}
+        const fmt = function (ts) {
+          if (!ts) return '없음';
+          const d = new Date(ts);
+          const p2 = function (n) { return String(n).padStart(2, '0'); };
+          return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+        };
+        let diag = '서비스 ' + (st.running ? '실행 중' : '중지됨') + ' · 마지막 연결 시도 ' + fmt(st.lastAttempt);
+        if (st.startError) diag += '<br>시작 오류: ' + String(st.startError).replace(/</g, '&lt;');
+        const p = box.querySelector('p:last-child');
+        if (p) p.innerHTML += '<br><span class="text-[10px] text-gray-400">' + diag + '</span>';
       } catch (e) {}
     };
   
