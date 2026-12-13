@@ -1186,6 +1186,17 @@ Check your Browserslist config to be sure that your targets are set up correctly
     let selectedCategoryFilter = 'all'; // 'all' | categoryId (레거시 미러: dlCatSel이 비면 'all', 아니면 첫 선택)
     let dlCatSel = []; // 다중 선택된 카테고리 id들. 비어 있으면 전체 보기 상태
     function dlCatMatch(catId) { return dlCatSel.length === 0 || dlCatSel.includes(catId); }
+    let dlOverdueOnly = false; // 지난 미완료만 보기 (2.9.86)
+    function dlOverdueMatch(it) {
+      try { return it.date < formatDate(new Date()) && dlDoneLevel(it) < 2; } catch (e) { return false; }
+    }
+    function dlToggleOverdue() {
+      dlOverdueOnly = !dlOverdueOnly;
+      renderCategoryPills();
+      renderDateStrip();
+      renderItems();
+      if (typeof viewMode !== 'undefined' && viewMode === 'month' && typeof renderMonthView === 'function') renderMonthView();
+    }
     let activeNavTab = 'schedule'; // 'schedule' | 'routines' | 'shared'
 
     // 유저 프로필 정보 (기본값)
@@ -1293,7 +1304,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
 
         // 일정 점: 소유자 색 기준 — 동호 파랑·뱁새 분홍·함께 노랑 (2.9.28)
         const dotOwners = { p1: false, p2: false, both: false };
-        items.forEach(it => { if (it.date === dateStr && dlOwnerVisible(it) && dlCatMatch(it.categoryId) && dotOwners[it.owner] !== undefined) dotOwners[it.owner] = true; });
+        items.forEach(it => { if (it.date === dateStr && dlOwnerVisible(it) && dlCatMatch(it.categoryId) && (!dlOverdueOnly || dlOverdueMatch(it)) && dotOwners[it.owner] !== undefined) dotOwners[it.owner] = true; });
         let dotsHtml = '';
         if (isToday && !isSelected) dotsHtml += '<span class="w-1.5 h-1.5 rounded-full border-2 border-indigo-600"></span>';
         if (dotOwners.p1) dotsHtml += '<span class="w-1.5 h-1.5 bg-indigo-500 rounded-full"></span>';
@@ -1341,12 +1352,23 @@ Check your Browserslist config to be sure that your targets are set up correctly
       const allBtn = document.createElement('button');
       allBtn.onclick = () => setCategoryFilter('all');
       allBtn.className = `px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all duration-200 ${
-        dlCatSel.length === 0
+        dlCatSel.length === 0 && !dlOverdueOnly
           ? 'bg-gray-900 text-white shadow-sm'
           : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
       }`;
       allBtn.innerText = '전체 보기';
       container.appendChild(allBtn);
+
+      // 지난 미완료 필터 (2.9.86): 카테고리처럼 달력·목록에 적용
+      const odBtn = document.createElement('button');
+      odBtn.onclick = dlToggleOverdue;
+      odBtn.className = `px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 transition-all duration-200 ${
+        dlOverdueOnly
+          ? 'bg-rose-600 text-white shadow-sm'
+          : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
+      }`;
+      odBtn.innerHTML = `<span>⏰</span><span>지난 미완료</span>${dlOverdueOnly ? '<span>✓</span>' : ''}`;
+      container.appendChild(odBtn);
 
       // 개별 카테고리 목록
       categories.forEach(cat => {
@@ -1371,7 +1393,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     }
 
     function setCategoryFilter(catId) {
-      if (catId === 'all') dlCatSel = [];
+      if (catId === 'all') { dlCatSel = []; dlOverdueOnly = false; }
       else if (dlCatSel.includes(catId)) dlCatSel = dlCatSel.filter(x => x !== catId);
       else dlCatSel = dlCatSel.concat([catId]);
       dlCatSel = dlCatSel.filter(id => categories.some(c => c.id === id));
@@ -1417,6 +1439,9 @@ Check your Browserslist config to be sure that your targets are set up correctly
       // 3. 카테고리 필터링
       if (dlCatSel.length) {
         filtered = filtered.filter(it => dlCatSel.includes(it.categoryId));
+      }
+      if (dlOverdueOnly) {
+        filtered = filtered.filter(it => dlOverdueMatch(it));
       }
 
       // 4. 네비게이션 탭에 따른 필터링 (루틴 탭 or 버킷 탭)
@@ -2122,7 +2147,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
         const isSel = ds === selectedDate;
         const isToday = ds === todayStr;
         const dow = d.getDay();
-        const dayItems = items.filter(it => it.date === ds && dlOwnerVisible(it) && dlCatMatch(it.categoryId));
+        const dayItems = items.filter(it => it.date === ds && dlOwnerVisible(it) && dlCatMatch(it.categoryId) && (!dlOverdueOnly || dlOverdueMatch(it)));
         const holName = (typeof getHoliday === 'function') ? getHoliday(ds) : null;
         const msDays = (typeof dlMilestone === 'function') ? dlMilestone(ds) : 0;
         const spDay = (typeof dlSpecialDay === 'function') ? dlSpecialDay(ds) : null;
@@ -5378,7 +5403,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.85', code: 95 };
+    window.DL_VERSION = { name: '2.9.86', code: 96 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
