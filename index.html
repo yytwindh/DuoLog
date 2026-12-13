@@ -5378,7 +5378,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.84', code: 94 };
+    window.DL_VERSION = { name: '2.9.85', code: 95 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6492,6 +6492,17 @@ Check your Browserslist config to be sure that your targets are set up correctly
         if (p) p.innerHTML += '<br><span class="text-[10px] text-gray-400">' + diag + '</span>';
       } catch (e) {}
     };
+  
+    // ===== 121) 설정 버전 줄에 앱(셸) 버전 병기 (2.9.85) =====
+    try {
+      if (window.DuoLogNative && DuoLogNative.getShellVersion) {
+        const sv = DuoLogNative.getShellVersion();
+        const vl = document.getElementById('dlVersionLine');
+        if (sv && vl && vl.textContent.indexOf('앱') < 0) vl.textContent += ' · 앱 v' + sv;
+        const vg = document.getElementById('dlVersionGate');
+        if (sv && vg && vg.textContent.indexOf('앱') < 0) vg.textContent += ' · 앱 v' + sv;
+      }
+    } catch (e) {}
   
     // ===== 106) 델타 동기화 A단계 (dual) =====
     let dlDeltaClients106 = [];
