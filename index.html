@@ -5378,7 +5378,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.82', code: 92 };
+    window.DL_VERSION = { name: '2.9.83', code: 93 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6439,6 +6439,35 @@ Check your Browserslist config to be sure that your targets are set up correctly
         }
       } catch (e) {}
       _origRenderPushBox118.apply(this, arguments);
+    };
+  
+    // ===== 119) 푸시 상태 박스 자동 갱신 + 오류 표시 (2.9.83) =====
+    let dlPushStatusTimer119 = null;
+    const _origRenderPushBox119 = dlRenderPushBox;
+    dlRenderPushBox = function () {
+      _origRenderPushBox119.apply(this, arguments);
+      try {
+        if (!window.DuoLogNative || !DuoLogNative.getPushStatus) return;
+        const box = document.getElementById('myPushBox');
+        if (!box) return;
+        let st = {};
+        try { st = JSON.parse(DuoLogNative.getPushStatus() || '{}'); } catch (e) {}
+        if (!st.connected && st.lastError) {
+          const p = box.querySelector('p:last-child');
+          if (p) p.innerHTML += '<br><span class="text-[10px] text-gray-400">' + String(st.lastError).replace(/</g, '&lt;') + '</span>';
+        }
+        if (dlPushStatusTimer119) clearInterval(dlPushStatusTimer119);
+        dlPushStatusTimer119 = setInterval(function () {
+          const b = document.getElementById('myPushBox');
+          const modal = document.getElementById('modalProfile');
+          if (!b || !modal || modal.classList.contains('opacity-0') || modal.classList.contains('hidden')) {
+            clearInterval(dlPushStatusTimer119);
+            dlPushStatusTimer119 = null;
+            return;
+          }
+          dlRenderPushBox();
+        }, 3000);
+      } catch (e) {}
     };
   
     // ===== 106) 델타 동기화 A단계 (dual) =====
