@@ -5403,7 +5403,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.86', code: 96 };
+    window.DL_VERSION = { name: '2.9.87', code: 97 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6528,6 +6528,57 @@ Check your Browserslist config to be sure that your targets are set up correctly
         if (sv && vg && vg.textContent.indexOf('앱') < 0) vg.textContent += ' · 앱 v' + sv;
       }
     } catch (e) {}
+  
+    // ===== 123) 댓글 합집합 병합 (2.9.87) =====
+    // 댓글이 일정 안에 저장돼서, 댓글 없는 옛 스냅샷/델타가 일정을 통째로 덮으면 댓글이 사라졌다.
+    // 스냅샷·델타 적용 시 댓글은 id 기준 합집합으로 병합해 손실을 막는다.
+    // (댓글 삭제는 상대 기기에 남아 있으면 되살아날 수 있는 트레이드오프)
+    function dlUnionCommentsInto123(arr, stash) {
+      let changed = false;
+      (arr || []).forEach(function (e) {
+        const saved = e && stash[String(e.id)];
+        if (!saved) return;
+        if (!Array.isArray(e.comments)) e.comments = [];
+        const have = new Set(e.comments.map(function (c) { return String(c.id); }));
+        saved.forEach(function (c) {
+          if (!have.has(String(c.id))) { e.comments.push(c); changed = true; }
+        });
+        e.comments.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+      });
+      return changed;
+    }
+    const _origApplyRemote123 = applyRemoteData;
+    applyRemoteData = function (ts, data) {
+      const stash = {};
+      [items, buckets].forEach(function (arr) {
+        (arr || []).forEach(function (e) {
+          if (e && e.id != null && Array.isArray(e.comments) && e.comments.length) stash[String(e.id)] = e.comments;
+        });
+      });
+      _origApplyRemote123(ts, data);
+      let changed = false;
+      if (dlUnionCommentsInto123(items, stash)) changed = true;
+      if (dlUnionCommentsInto123(buckets, stash)) changed = true;
+      if (changed) persistData();
+    };
+    const _origApplyDelta123 = dlApplyDelta106;
+    dlApplyDelta106 = function (cfg, id, msg) {
+      try {
+        if (msg && msg.ent && (cfg.col === 'items' || cfg.col === 'buckets')) {
+          const arr = cfg.get() || [];
+          const cur = arr.find(function (e) { return e && String(e.id) === String(id); });
+          if (cur && Array.isArray(cur.comments) && cur.comments.length) {
+            if (!Array.isArray(msg.ent.comments)) msg.ent.comments = [];
+            const have = new Set(msg.ent.comments.map(function (c) { return String(c.id); }));
+            cur.comments.forEach(function (c) {
+              if (!have.has(String(c.id))) msg.ent.comments.push(c);
+            });
+            msg.ent.comments.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+          }
+        }
+      } catch (e) {}
+      return _origApplyDelta123(cfg, id, msg);
+    };
   
     // ===== 106) 델타 동기화 A단계 (dual) =====
     let dlDeltaClients106 = [];
