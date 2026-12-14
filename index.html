@@ -253,7 +253,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
 
         <!-- 오늘 날짜 바로가기 버튼 & 알림 토스트 트리거 -->
         <div class="flex items-center gap-1.5">
-          <button onclick="goToToday()" class="px-2.5 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-600 active:scale-95 transition hover:bg-gray-200">
+          <button onclick="goToToday()" class="px-2.5 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-600 active:scale-95 transition hover:bg-gray-200 whitespace-nowrap flex-shrink-0">
             오늘
           </button>
           <button onclick="openNotifs()" class="relative w-8 h-8 flex items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 active:scale-95 transition">
@@ -2818,11 +2818,12 @@ Check your Browserslist config to be sure that your targets are set up correctly
           if (yN > 0 && yDiff > 0 && (!next || yDiff < next.diff)) next = { title: '함께한 지 ' + yN + '주년', diff: yDiff };
         }
       }
+      let sub = '';
       if (next) {
-        if (next.diff === 0) text += ' · 오늘은 ' + next.title + ' 💗';
-        else if (next.diff <= 30) text += ' · ' + next.title + ' D-' + next.diff;
+        if (next.diff === 0) sub = '오늘은 ' + next.title + ' 💗';
+        else if (next.diff <= 30) sub = next.title + ' D-' + next.diff;
       }
-      el.textContent = text;
+      el.innerHTML = escapeHtml(text) + (sub ? '<br>' + escapeHtml(sub) : '');
     }
     function updateAnnivBanner() {
       const banner = document.getElementById('annivBanner');
@@ -5403,7 +5404,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.87', code: 97 };
+    window.DL_VERSION = { name: '2.9.88', code: 98 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
