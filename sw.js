@@ -35,7 +35,7 @@ self.addEventListener('push', (event) => {
     icon: 'icon-192.png',
     badge: 'icon-192.png',
     tag: 'duolog-comment-' + (data.id || 'x') + '-' + (data.ts || Date.now()),
-    data: { kind: data.kind || null, id: data.id || null, type: data.type || 'comment' },
+    data: { kind: data.kind || null, id: data.id || null, type: data.type || 'comment', body: data.body || '', author: data.author || '', ts: data.ts || 0 },
   };
   event.waitUntil(Promise.all([
     self.registration.showNotification(title, options),
@@ -48,12 +48,15 @@ self.addEventListener('notificationclick', (event) => {
   const d = event.notification.data || {};
   const targetUrl = './index.html?pushKind=' + encodeURIComponent(d.kind || '')
     + '&pushId=' + encodeURIComponent(d.id || '')
-    + '&pushType=' + encodeURIComponent(d.type || 'comment');
+    + '&pushType=' + encodeURIComponent(d.type || 'comment')
+    + '&pushBody=' + encodeURIComponent(d.body || '')
+    + '&pushAuthor=' + encodeURIComponent(d.author || '')
+    + '&pushTs=' + encodeURIComponent(d.ts || 0);
   event.waitUntil((async () => {
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of clients) {
       if ('focus' in client) {
-        client.postMessage({ type: 'duolog-push-nav', kind: d.kind, id: d.id, notifType: d.type });
+        client.postMessage({ type: 'duolog-push-nav', kind: d.kind, id: d.id, notifType: d.type, preview: { author: d.author, text: d.body, ts: d.ts } });
         return client.focus();
       }
     }
