@@ -5404,7 +5404,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.88', code: 98 };
+    window.DL_VERSION = { name: '2.9.89', code: 99 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6579,6 +6579,45 @@ Check your Browserslist config to be sure that your targets are set up correctly
         }
       } catch (e) {}
       return _origApplyDelta123(cfg, id, msg);
+    };
+  
+    // ===== 125) 알림 타고 들어올 때 최신 동기화 반영 (2.9.89) =====
+    // 앱이 백그라운드에 있으면 동기화 연결이 끊겨 있어, 알림을 눌러 들어와도
+    // 댓글 모달이 옛 데이터로 열리고 최신 댓글이 안 보였다 (껐다 켜야 보임).
+    // 1) 화면 복귀·알림 이동 시 끊긴 동기화를 다시 연결하고
+    // 2) 동기화 데이터가 도착하면 열려 있는 댓글 모달을 다시 그린다.
+    function dlEnsureSync125() {
+      try {
+        if (!syncCode) return;
+        const anyConnected = (syncClients || []).some(function (c) { return c && c.connected; });
+        if (!anyConnected && typeof connectSync === 'function') connectSync(syncCode);
+      } catch (e) {}
+    }
+    function dlRefreshCommentModal125() {
+      try {
+        const m = document.getElementById('modalComments');
+        if (m && !m.classList.contains('opacity-0') && typeof renderCommentList === 'function') renderCommentList();
+      } catch (e) {}
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) dlEnsureSync125();
+    });
+    const _origGoTarget125 = dlGoTarget;
+    dlGoTarget = function (kind, id, type) {
+      dlEnsureSync125();
+      return _origGoTarget125.apply(this, arguments);
+    };
+    const _origApplyRemote125 = applyRemoteData;
+    applyRemoteData = function (ts, data) {
+      const r = _origApplyRemote125.apply(this, arguments);
+      dlRefreshCommentModal125();
+      return r;
+    };
+    const _origApplyDelta125 = dlApplyDelta106;
+    dlApplyDelta106 = function (cfg, id, msg) {
+      const r = _origApplyDelta125.apply(this, arguments);
+      if (cfg && (cfg.col === 'items' || cfg.col === 'buckets')) dlRefreshCommentModal125();
+      return r;
     };
   
     // ===== 106) 델타 동기화 A단계 (dual) =====
