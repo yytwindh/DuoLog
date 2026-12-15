@@ -5404,7 +5404,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.89', code: 99 };
+    window.DL_VERSION = { name: '2.9.90', code: 100 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6226,7 +6226,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
         sha256hex(syncCode + ':' + to).then(function (proof) {
           fetch(DL_PUSH_URL + '/notify', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ to: to, proof: proof, title: title, body: body, kind: entry.target.kind, id: entry.target.id, type: 'comment' })
+            body: JSON.stringify({ to: to, proof: proof, title: title, body: body, kind: entry.target.kind, id: entry.target.id, type: 'comment', author: entry.actor, ts: entry.ts })
           }).catch(function () {});
         }).catch(function () {});
       } catch (e) {}
@@ -6617,6 +6617,71 @@ Check your Browserslist config to be sure that your targets are set up correctly
     dlApplyDelta106 = function (cfg, id, msg) {
       const r = _origApplyDelta125.apply(this, arguments);
       if (cfg && (cfg.col === 'items' || cfg.col === 'buckets')) dlRefreshCommentModal125();
+      return r;
+    };
+  
+    // ===== 126) 알림 댓글 즉시 표시 (2.9.90) =====
+    // 알림에 실려 온 댓글 내용을 동기화 완료 전이라도 먼저 보여준다.
+    // 동기화 데이터에 같은 댓글이 도착하면 미리보기는 자동으로 사라진다.
+    let dlPendingPreview126 = null;
+    function dlPreviewComment126(kind, id, author, text, ts) {
+      if (!kind || id == null || !text) return;
+      dlPendingPreview126 = { kind: kind, id: String(id), author: author || '', text: String(text), ts: ts || Date.now() };
+      if (typeof dlRefreshCommentModal125 === 'function') dlRefreshCommentModal125();
+    }
+    const _origGoTarget126 = dlGoTarget;
+    dlGoTarget = function (kind, id, type, preview) {
+      if (preview && preview.text) dlPreviewComment126(kind, id, preview.author, preview.text, preview.ts);
+      return _origGoTarget126.apply(this, arguments);
+    };
+    dlGoTargetRetry = function (kind, id, type, attempts, preview) {
+      if (dlGoTarget(kind, id, type, preview)) return;
+      if (attempts > 0) setTimeout(function () { dlGoTargetRetry(kind, id, type, attempts - 1, preview); }, 1000);
+    };
+    const _origRenderCommentList126 = renderCommentList;
+    renderCommentList = function () {
+      _origRenderCommentList126.apply(this, arguments);
+      try {
+        const pv = dlPendingPreview126;
+        if (!pv || String(commentTargetId) !== pv.id) return;
+        const it = dlCommentTarget();
+        if (!it) return;
+        const list = it.comments || [];
+        const exists = list.some(function (c) {
+          return c.text === pv.text && (!pv.author || c.author === pv.author) && Math.abs((c.ts || 0) - pv.ts) < 600000;
+        });
+        if (exists) { dlPendingPreview126 = null; return; }
+        const box = document.getElementById('commentList');
+        if (!box) return;
+        if (!list.length) box.innerHTML = '';
+        const p = duoProfile[pv.author] || duoProfile.p2 || duoProfile.p1;
+        box.innerHTML += '<div class="flex items-start gap-2 opacity-70">' +
+          '<span class="text-base flex-shrink-0">' + p.emoji + '</span>' +
+          '<div class="flex-1 min-w-0 bg-gray-50 rounded-2xl px-3 py-2">' +
+          '<div class="flex items-center justify-between gap-2"><span class="text-[11px] font-bold text-gray-700">' + escapeHtml(p.name) + '</span>' +
+          '<span class="text-[10px] text-gray-300">' + commentTimeText(pv.ts) + '</span></div>' +
+          '<p class="text-xs text-gray-600 break-words mt-0.5">' + escapeHtml(pv.text) + '</p></div></div>';
+      } catch (e) {}
+    };
+    // 아이폰: 서비스 워커 메시지·URL 파라미터로 온 미리보기 수신
+    let dlPreviewSwHooked126 = false;
+    const _origPushAfterSync126 = dlPushAfterSync;
+    dlPushAfterSync = function () {
+      try {
+        const q = new URLSearchParams(location.search);
+        const pb = q.get('pushBody');
+        if (pb) dlPreviewComment126(q.get('pushKind'), q.get('pushId'), q.get('pushAuthor') || '', pb, parseInt(q.get('pushTs') || '0', 10) || Date.now());
+      } catch (e) {}
+      const r = _origPushAfterSync126.apply(this, arguments);
+      try {
+        if (!dlPreviewSwHooked126 && 'serviceWorker' in navigator) {
+          dlPreviewSwHooked126 = true;
+          navigator.serviceWorker.addEventListener('message', function (e) {
+            const d = e.data || {};
+            if (d.type === 'duolog-push-nav' && d.preview) dlPreviewComment126(d.kind, d.id, d.preview.author, d.preview.text, d.preview.ts);
+          });
+        }
+      } catch (e) {}
       return r;
     };
   
