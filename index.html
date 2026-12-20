@@ -1188,7 +1188,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     function dlCatMatch(catId) { return dlCatSel.length === 0 || dlCatSel.includes(catId); }
     let dlOverdueOnly = false; // 지난 미완료만 보기 (2.9.86)
     function dlOverdueMatch(it) {
-      try { return it.date < formatDate(new Date()) && dlDoneLevel(it) < 2; } catch (e) { return false; }
+      try { return it.date < formatDate(new Date()) && !dlMyDone(it); } catch (e) { return false; }
     }
     function dlToggleOverdue() {
       dlOverdueOnly = !dlOverdueOnly;
@@ -5404,7 +5404,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.90', code: 100 };
+    window.DL_VERSION = { name: '2.9.91', code: 101 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
