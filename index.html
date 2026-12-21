@@ -1992,10 +1992,10 @@ Check your Browserslist config to be sure that your targets are set up correctly
         const _ba104 = dlBrokerAuth(brokerUrl);
         const client = mqtt.connect(brokerUrl, {
           username: _ba104.username, password: _ba104.password,
-          clientId: 'duolog-' + Math.random().toString(36).slice(2, 10),
-          reconnectPeriod: 3000,
+          clientId: dlStableClientId129('duolog-'),
+          reconnectPeriod: 15000,
           connectTimeout: 7000,
-          clean: true
+          clean: false
         });
         syncClients.push(client);
         let gotRemoteHere = false;
@@ -2005,7 +2005,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
           client.subscribe(syncTopic, { qos: 1 });
           // 이 채널에 저장된 최신본이 도착할 시간을 준 뒤,
           // 예전 상태가 있는 기기만 자기 데이터를 다시 올린다 (빈 기기의 빈 덮어쓰기 방지)
-          setTimeout(() => { if (!gotRemoteHere) { try { dlForceSnap106 = true; } catch (e) {} pushSync(); } }, 2500);
+          setTimeout(() => { if (!gotRemoteHere) { try { dlForceSnap106 = true; } catch (e) {} pushSync(); } }, 8000);
         });
         client.on('message', async (topic, payload) => {
           gotRemoteHere = true;
@@ -5412,7 +5412,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.92', code: 102 };
+    window.DL_VERSION = { name: '2.9.93', code: 103 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6693,6 +6693,20 @@ Check your Browserslist config to be sure that your targets are set up correctly
       return r;
     };
   
+    // ===== 129) 기기 고정 MQTT clientId (2.9.93) =====
+    function dlStableClientId129(prefix) {
+      try {
+        let dev = syncStore.get('duolog_device_id');
+        if (!dev) {
+          dev = Math.random().toString(36).slice(2, 12);
+          syncStore.set('duolog_device_id', dev);
+        }
+        return prefix + dev;
+      } catch (e) {
+        return prefix + Math.random().toString(36).slice(2, 10);
+      }
+    }
+  
     // ===== 106) 델타 동기화 A단계 (dual) =====
     let dlDeltaClients106 = [];
     let dlDeltaBaseline106 = null;
@@ -6743,7 +6757,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
       SYNC_BROKERS.forEach(url => {
         try {
           const auth = dlBrokerAuth(url);
-          const c = mqtt.connect(url, { username: auth.username, password: auth.password, clientId: 'duolog-delta-' + Math.random().toString(36).slice(2, 10), reconnectPeriod: 3000, connectTimeout: 7000, clean: true });
+          const c = mqtt.connect(url, { username: auth.username, password: auth.password, clientId: dlStableClientId129('duolog-delta-'), reconnectPeriod: 15000, connectTimeout: 7000, clean: false });
           c.on('connect', () => { try { c.subscribe(prefix + '/e/#', { qos: 1 }); } catch (e) {} });
           c.on('message', (topic, payload) => { dlOnDeltaMessage106(topic, payload); });
           dlDeltaClients106.push(c);
