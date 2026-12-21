@@ -5412,7 +5412,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.93', code: 103 };
+    window.DL_VERSION = { name: '2.9.94', code: 104 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6706,6 +6706,62 @@ Check your Browserslist config to be sure that your targets are set up correctly
         return prefix + Math.random().toString(36).slice(2, 10);
       }
     }
+  
+    // ===== 130) 완료 상태 동기화 되돌림 방지 (2.9.94) =====
+    // 상대 기기가 내 완료를 아직 못 받은 상태로 스냅샷을 올리면, 스냅샷 시각이
+    // 더 크다는 이유만으로 내 완료가 옛 상태로 덮였다. 항목 단위 mts를 비교해
+    // 로컬 항목이 더 최신이면 스냅샷 적용 후에도 로컬 항목을 유지한다.
+    const _origApplyRemote130 = applyRemoteData;
+    applyRemoteData = function (ts, data) {
+      let stash130 = [];
+      try {
+        const cols130 = [
+          { get: function () { return items; }, remote: (data && data.items) || [] },
+          { get: function () { return buckets; }, remote: (data && data.buckets) || [] },
+        ];
+        cols130.forEach(function (c) {
+          const remoteById = {};
+          c.remote.forEach(function (e) { if (e && e.id != null) remoteById[String(e.id)] = e; });
+          (c.get() || []).forEach(function (ent) {
+            if (!ent || ent.id == null) return;
+            const r = remoteById[String(ent.id)];
+            if (r && (ent.mts || 0) > (r.mts || 0)) stash130.push({ get: c.get, ent: ent, remote: r });
+          });
+        });
+      } catch (e) { stash130 = []; }
+      const r130 = _origApplyRemote130.apply(this, arguments);
+      try {
+        let changed130 = false;
+        stash130.forEach(function (s) {
+          const arr = s.get();
+          if (!arr) return;
+          const idx = arr.findIndex(function (e) { return e && String(e.id) === String(s.ent.id); });
+          if (idx >= 0 && (arr[idx].mts || 0) < (s.ent.mts || 0)) {
+            // 댓글은 양쪽 합집합으로 유지 (step 123 규칙)
+            const seenC = {};
+            const mergedC = [];
+            (s.ent.comments || []).concat((s.remote && s.remote.comments) || []).forEach(function (cm) {
+              if (cm && cm.id != null && !seenC[cm.id]) { seenC[cm.id] = true; mergedC.push(cm); }
+            });
+            mergedC.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+            s.ent.comments = mergedC;
+            arr[idx] = s.ent; changed130 = true;
+          }
+        });
+        if (changed130) persistData();
+      } catch (e) {}
+      return r130;
+    };
+    // 완료 토글 즉시 mts를 올려, 델타 발행 전이라도 로컬 최신 상태로 표시한다
+    const _origToggle130 = toggleItemComplete;
+    toggleItemComplete = function (id) {
+      const r = _origToggle130.apply(this, arguments);
+      try {
+        const it = items.find(function (x) { return x.id === id; });
+        if (it && typeof dlNextMts106 === 'function') { it.mts = dlNextMts106(); persistData(); }
+      } catch (e) {}
+      return r;
+    };
   
     // ===== 106) 델타 동기화 A단계 (dual) =====
     let dlDeltaClients106 = [];
