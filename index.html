@@ -1836,7 +1836,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
        - 채널명 = 코드의 SHA-256 해시, 데이터는 코드에서 파생한 키로 암호화
        - 마지막 저장(last-write-wins, 타임스탬프 기준)으로 병합
     ---------------------------------------------------- */
-    const SYNC_BROKERS = ['wss://i610c4d2.ala.asia-southeast1.emqxsl.com:8084/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+    const SYNC_BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
     const DL_CLOUD_AUTH = { username: 'duolog-app', password: 'Du0l0g-App!2026-MQTT#9k2v' };
     function dlBrokerAuth(url) { return String(url).indexOf('emqxsl.com') >= 0 ? DL_CLOUD_AUTH : {}; }
     // 저장소 접근이 막힌 환경에서도 앱 전체가 죽지 않도록 감싼 헬퍼
@@ -5412,7 +5412,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.94', code: 104 };
+    window.DL_VERSION = { name: '2.9.95', code: 105 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
