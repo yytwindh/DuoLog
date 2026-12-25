@@ -4188,7 +4188,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     }
     function dlAcctClients(onPayload) {
       const clients = [];
-      SYNC_BROKERS.forEach(url => {
+      SYNC_BROKERS.concat(['wss://i610c4d2.ala.asia-southeast1.emqxsl.com:8084/mqtt']).forEach(url => {
         try {
           const _ba104b = dlBrokerAuth(url);
           const c = mqtt.connect(url, { username: _ba104b.username, password: _ba104b.password, clientId: 'duolog-acct-' + Math.random().toString(36).slice(2, 10), reconnectPeriod: 0, connectTimeout: 7000, clean: true });
@@ -4204,7 +4204,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
       const topic = await dlAcctTopic();
       return new Promise((resolve, reject) => {
         let settled = false;
-        const states = SYNC_BROKERS.map(() => 'pending'); // pending | empty | got | dead
+        const states = SYNC_BROKERS.concat(['cloud']).map(() => 'pending'); // pending | empty | got | dead
         const finish = () => {
           if (settled) return;
           if (states.every(s => s !== 'pending')) {
@@ -5412,7 +5412,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.97', code: 107 };
+    window.DL_VERSION = { name: '2.9.98', code: 108 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6904,6 +6904,35 @@ Check your Browserslist config to be sure that your targets are set up correctly
         };
       } catch (e) {}
     }, 0);
+  
+    // ===== 134) 계정 레지스트리 마이그레이션 (2.9.98) =====
+    // 레지스트리 retained는 옛 클라우드+EMQX 공개에만 있어, 새 브로커만으로는
+    // 힌트·계정을 못 불러왔다. 계정 채널만 클라우드를 읽기 경로에 포함하고,
+    // 불러오기에 성공하면 새 브로커들로 retained를 다시 심는다.
+    let dlRegSeeded134 = false;
+    const _origRegFetch134 = dlRegistryFetch;
+    dlRegistryFetch = async function () {
+      const reg = await _origRegFetch134.apply(this, arguments);
+      try {
+        if (!dlRegSeeded134 && reg && Array.isArray(reg.accounts) && reg.accounts.length) {
+          dlRegSeeded134 = true;
+          dlRegistryPublish(reg).catch(function () {});
+        }
+      } catch (e) {}
+      return reg;
+    };
+    const _origLoadHint134 = dlLoadMyHint;
+    dlLoadMyHint = async function () {
+      const inp = document.getElementById('myHintInput');
+      const r = await _origLoadHint134.apply(this, arguments);
+      try {
+        const cur = document.getElementById('myHintInput');
+        if (cur && cur === inp && !cur.value && cur.placeholder === '불러오는 중…') {
+          cur.placeholder = '힌트를 불러오지 못했어요';
+        }
+      } catch (e) {}
+      return r;
+    };
   
     // ===== 106) 델타 동기화 A단계 (dual) =====
     let dlDeltaClients106 = [];
