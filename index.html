@@ -5412,7 +5412,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.95', code: 105 };
+    window.DL_VERSION = { name: '2.9.96', code: 106 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6762,6 +6762,148 @@ Check your Browserslist config to be sure that your targets are set up correctly
       } catch (e) {}
       return r;
     };
+  
+    // ===== 132) 완료 상태 필드 병합 + 발산 치유 (2.9.96) =====
+    // 두 폰이 같은 일정을 각자 완료하면 항목 전체를 mts 승자로 교체하는 방식에서는
+    // 한쪽 완료가 사라지고, 브로커가 갈라졌다 붙으면 발산이 영구히 남았다.
+    // doneBy는 사람별로 doneTs를 비교해 병합하고, 병합 결과가 새로우면 델타로 재발행한다.
+    function dlMergeDone132(winner, loser) {
+      if (!winner || !loser) return winner;
+      const wd = (winner.doneBy && typeof winner.doneBy === 'object') ? winner.doneBy : {};
+      const ld = (loser.doneBy && typeof loser.doneBy === 'object') ? loser.doneBy : {};
+      const wt = (winner.doneTs && typeof winner.doneTs === 'object') ? winner.doneTs : {};
+      const lt = (loser.doneTs && typeof loser.doneTs === 'object') ? loser.doneTs : {};
+      const doneBy = {}, doneTs = {};
+      ['p1', 'p2'].forEach(function (p) {
+        const wts = wt[p] || 0, lts = lt[p] || 0;
+        if (wts || lts) {
+          if (lts > wts) { doneBy[p] = !!ld[p]; doneTs[p] = lts; }
+          else { doneBy[p] = !!wd[p]; doneTs[p] = wts; }
+        } else {
+          doneBy[p] = !!wd[p] || !!ld[p];
+        }
+      });
+      const hadDone = (winner.doneBy && typeof winner.doneBy === 'object') || (loser.doneBy && typeof loser.doneBy === 'object');
+      if (hadDone) {
+        winner.doneBy = doneBy;
+        if (Object.keys(doneTs).length) winner.doneTs = doneTs;
+        if (winner.owner === 'both') winner.completed = !!(doneBy.p1 && doneBy.p2);
+        else if (winner.owner === 'p1' || winner.owner === 'p2') winner.completed = !!doneBy[winner.owner];
+      }
+      return winner;
+    }
+    function dlUnionComments132(ent, other) {
+      const seen = {}, merged = [];
+      ((ent && ent.comments) || []).concat((other && other.comments) || []).forEach(function (cm) {
+        if (cm && cm.id != null && !seen[cm.id]) { seen[cm.id] = true; merged.push(cm); }
+      });
+      merged.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+      if (ent) ent.comments = merged;
+      return ent;
+    }
+    function dlRepublish132(col, ent) {
+      try {
+        if (typeof dlPublishChanges106 === 'function' && typeof dlNextMts106 === 'function' && !(typeof dlSyncMode106 === 'function' && dlSyncMode106() === 'snap')) {
+          ent.mts = dlNextMts106();
+          dlPublishChanges106([{ col: col, id: String(ent.id), ent: ent, mts: ent.mts }]);
+        }
+      } catch (e) {}
+    }
+    // 완료 토글 시 사람별 시각 기록
+    const _origToggle132 = toggleItemComplete;
+    toggleItemComplete = function (id) {
+      const r = _origToggle132.apply(this, arguments);
+      try {
+        const it = items.find(function (x) { return x.id === id; });
+        const me = (typeof dlMySlotSafe === 'function') ? dlMySlotSafe() : null;
+        if (it && me) {
+          it.doneTs = (it.doneTs && typeof it.doneTs === 'object') ? it.doneTs : {};
+          it.doneTs[me] = Date.now();
+          persistData();
+        }
+      } catch (e) {}
+      return r;
+    };
+    // 델타·스냅샷 래퍼는 step 106 코드가 로드된 뒤 설치한다
+    setTimeout(function () {
+      try {
+        if (typeof dlApplyDelta106 === 'function') {
+          const _origDelta132 = dlApplyDelta106;
+          dlApplyDelta106 = function (cfg, id, msg) {
+            try {
+              if (msg && msg.ent && !msg.del) {
+                const arr = cfg.get() || [];
+                const local = arr.find(function (e) { return e && String(e.id) === String(id); });
+                if (local) {
+                  const before = JSON.stringify({ d: local.doneBy, c: (local.comments || []).length });
+                  const merged = dlMergeDone132(JSON.parse(JSON.stringify((local.mts || 0) >= (msg.mts || 0) ? local : msg.ent)),
+                                                 (local.mts || 0) >= (msg.mts || 0) ? msg.ent : local);
+                  dlUnionComments132(merged, local);
+                  dlUnionComments132(merged, msg.ent);
+                  const after = JSON.stringify({ d: merged.doneBy, c: (merged.comments || []).length });
+                  const scalarNewer = (msg.mts || 0) > (local.mts || 0);
+                  if (scalarNewer || before !== after) {
+                    msg.ent = merged;
+                    if (!scalarNewer) msg.mts = (typeof dlNextMts106 === 'function') ? dlNextMts106() : msg.mts;
+                    const r = _origDelta132.call(this, cfg, id, msg);
+                    if (before !== after) {
+                      const now = (cfg.get() || []).find(function (e) { return e && String(e.id) === String(id); });
+                      if (now) dlRepublish132(cfg.col, now);
+                    }
+                    return r;
+                  }
+                  return; // 로컬이 최신이고 병합할 것도 없음
+                }
+              }
+            } catch (e) {}
+            return _origDelta132.apply(this, arguments);
+          };
+        }
+      } catch (e) {}
+      try {
+        const _origApply132 = applyRemoteData;
+        applyRemoteData = function (ts, data) {
+          const healed = [];
+          try {
+            [['items', function () { return items; }], ['buckets', function () { return buckets; }]].forEach(function (pair) {
+              const col = pair[0], localArr = pair[1]() || [];
+              const remoteArr = (data && data[col]) || [];
+              const byId = {};
+              remoteArr.forEach(function (e) { if (e && e.id != null) byId[String(e.id)] = e; });
+              const mergedArr = remoteArr.slice();
+              localArr.forEach(function (local) {
+                if (!local || local.id == null) return;
+                const remote = byId[String(local.id)];
+                if (!remote) {
+                  if ((local.mts || 0) > ts) mergedArr.push(local);
+                  return;
+                }
+                const winner = (local.mts || 0) >= (remote.mts || 0) ? local : remote;
+                const loser = winner === local ? remote : local;
+                const before = JSON.stringify({ d: winner.doneBy, c: (winner.comments || []).length });
+                dlMergeDone132(winner, loser);
+                dlUnionComments132(winner, loser);
+                const after = JSON.stringify({ d: winner.doneBy, c: (winner.comments || []).length });
+                const idx = mergedArr.indexOf(remote);
+                if (idx >= 0) mergedArr[idx] = winner;
+                if (before !== after) healed.push({ col: col, ent: winner });
+              });
+              if (data) data[col] = mergedArr;
+            });
+          } catch (e) {}
+          const r = _origApply132.apply(this, arguments);
+          try {
+            healed.forEach(function (h) {
+              const arr = h.col === 'items' ? items : buckets;
+              const now = (arr || []).find(function (e) { return e && String(e.id) === String(h.ent.id); });
+              if (now) dlRepublish132(h.col, now);
+            });
+            if (healed.length) persistData();
+          } catch (e) {}
+          return r;
+        };
+      } catch (e) {}
+    }, 0);
   
     // ===== 106) 델타 동기화 A단계 (dual) =====
     let dlDeltaClients106 = [];
