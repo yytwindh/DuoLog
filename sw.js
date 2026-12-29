@@ -44,7 +44,7 @@ self.addEventListener('push', (event) => {
 });
 
 self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
+  // 알림은 눌러도 알림창에 남긴다 (2026-12-29 동호 요청)
   const d = event.notification.data || {};
   const targetUrl = './index.html?pushKind=' + encodeURIComponent(d.kind || '')
     + '&pushId=' + encodeURIComponent(d.id || '')
