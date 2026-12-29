@@ -5412,7 +5412,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.10.0', code: 110 };
+    window.DL_VERSION = { name: '2.10.1', code: 111 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6092,13 +6092,6 @@ Check your Browserslist config to be sure that your targets are set up correctly
         return n === 2 ? 2 : n === 1 ? 1 : 0;
       }
       return dlIsFullDone(item) ? 2 : 0;
-    }
-    function dlMyDone(item) {
-      const me = dlMySlotSafe();
-      if (!me) return !!item.completed;
-      if (item.owner === 'both') return !!dlDoneBy(item)[me];
-      if (item.owner === me) return !!dlDoneBy(item)[me];
-      return !!item.completed;
     }
     function dlDoneChip(item, who) {
       const prof = who === 'p1' ? duoProfile.p1 : duoProfile.p2;
