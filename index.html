@@ -5412,7 +5412,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.98', code: 108 };
+    window.DL_VERSION = { name: '2.9.99', code: 109 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6932,6 +6932,36 @@ Check your Browserslist config to be sure that your targets are set up correctly
         }
       } catch (e) {}
       return r;
+    };
+  
+    // ===== 135) 알림 진입 시 종 기록 보완 (2.9.99) =====
+    // 댓글 푸시는 왔는데 피드 델타가 다른 브로커에만 남아 종 기록에 없는 경우,
+    // 미리보기 정보로 종 기록을 만들어 넣는다. 나중에 실제 피드가 도착하면
+    // 같은 댓글로 보고 중복을 만들지 않는다.
+    const _origPreview135 = dlPreviewComment126;
+    dlPreviewComment126 = function (kind, id, author, text, ts) {
+      try {
+        const t = ts || Date.now();
+        if (text && author && typeof dlFeed !== 'undefined' && Array.isArray(dlFeed)) {
+          const dup = dlFeed.some(function (f) {
+            return f && f.type === 'comment' && f.actor === author &&
+              Math.abs((f.ts || 0) - t) < 600000 &&
+              String(f.text || '').indexOf(text) >= 0;
+          });
+          if (!dup) {
+            dlFeed.unshift({
+              id: 'f' + t, ts: t, actor: author, type: 'comment',
+              text: "님이 댓글을 남겼어요: " + text,
+              target: (kind && id) ? { kind: kind, id: id } : null
+            });
+            dlFeed = dlFeed.slice(0, 120);
+            if (typeof dlFeedSave === 'function') dlFeedSave();
+            if (typeof dlUpdateNotifBadge === 'function') dlUpdateNotifBadge();
+            if (typeof renderNotifs === 'function') renderNotifs();
+          }
+        }
+      } catch (e) {}
+      return _origPreview135.apply(this, arguments);
     };
   
     // ===== 106) 델타 동기화 A단계 (dual) =====
