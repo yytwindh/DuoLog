@@ -5412,7 +5412,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.9.99', code: 109 };
+    window.DL_VERSION = { name: '2.10.0', code: 110 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6962,6 +6962,36 @@ Check your Browserslist config to be sure that your targets are set up correctly
         }
       } catch (e) {}
       return _origPreview135.apply(this, arguments);
+    };
+  
+    // ===== 136) 종 기록 보완 경로 확장 (2.10.0) =====
+    // target 없는 피드 알림은 kind/id가 비어 미리보기 함수가 조기 반환했다.
+    // dlGoTarget 단계에서 preview만으로 종 기록을 만든다.
+    const _origGoTarget136 = dlGoTarget;
+    dlGoTarget = function (kind, id, type, preview) {
+      try {
+        if (preview && preview.text && preview.author &&
+            typeof dlFeed !== 'undefined' && Array.isArray(dlFeed)) {
+          const t = preview.ts || Date.now();
+          const dup = dlFeed.some(function (f) {
+            return f && f.type === 'comment' && f.actor === preview.author &&
+              Math.abs((f.ts || 0) - t) < 600000 &&
+              String(f.text || '').indexOf(preview.text) >= 0;
+          });
+          if (!dup) {
+            dlFeed.unshift({
+              id: 'f' + t, ts: t, actor: preview.author, type: 'comment',
+              text: "님이 댓글을 남겼어요: " + preview.text,
+              target: (kind && id) ? { kind: kind, id: id } : null
+            });
+            dlFeed = dlFeed.slice(0, 120);
+            if (typeof dlFeedSave === 'function') dlFeedSave();
+            if (typeof dlUpdateNotifBadge === 'function') dlUpdateNotifBadge();
+            if (typeof renderNotifs === 'function') renderNotifs();
+          }
+        }
+      } catch (e) {}
+      return _origGoTarget136.apply(this, arguments);
     };
   
     // ===== 106) 델타 동기화 A단계 (dual) =====
