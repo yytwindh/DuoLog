@@ -5412,7 +5412,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
     };
   
     /* 69. 앱 버전 표시 — DL_VERSION 값은 빌드 마지막에 RELEASE 상수로 치환됨 */
-    window.DL_VERSION = { name: '2.10.1', code: 111 };
+    window.DL_VERSION = { name: '2.10.2', code: 112 };
     (function dlShowVersion() {
       const txt = 'DuoLog v' + window.DL_VERSION.name;
       const card = document.querySelector('#modalProfile > div');
@@ -6986,6 +6986,56 @@ Check your Browserslist config to be sure that your targets are set up correctly
       } catch (e) {}
       return _origGoTarget136.apply(this, arguments);
     };
+  
+    // ===== 138) 브로커 간 안티엔트로피 (2.10.2) =====
+    // 기기마다 붙는 공개 브로커가 달라 retained가 갈라지면, 한쪽에서 완료한
+    // 항목이 다른 쪽에 영영 안 닿는다. 연결된 브로커 수가 늘면 잠시 뒤
+    // 현재 전체 상태를 모든 연결 브로커에 다시 심어 retained를 맞춘다.
+    let dlSeedConnCount138 = 0;
+    let dlSeedLast138 = 0;
+    let dlSeedTimer138 = null;
+    async function dlSeedAll138() {
+      try {
+        if (typeof dlSyncMode106 === 'function' && dlSyncMode106() === 'snap') return;
+        if (typeof dlDeltaClients106 === 'undefined') return;
+        const targets = dlDeltaClients106.filter(function (c) { return c.connected; });
+        if (!targets.length) return;
+        if (typeof DL_COLS106 === 'undefined' || typeof dlDeltaPrefix106 !== 'function') return;
+        const prefix = dlDeltaPrefix106();
+        if (!prefix) return;
+        dlSeedLast138 = Date.now();
+        for (const cfg of DL_COLS106) {
+          const arr = cfg.get() || [];
+          for (const ent of arr) {
+            if (!ent || ent.id == null) continue;
+            const mts = ent.mts || ent.ts || 1;
+            try {
+              const payload = await syncEncrypt({ mts: mts, ent: ent });
+              targets.forEach(function (c) {
+                try { c.publish(prefix + '/e/' + cfg.col + '/' + ent.id, payload, { retain: true, qos: 1 }); } catch (e) {}
+              });
+            } catch (e) {}
+          }
+        }
+        // 스냅샷도 강제 체크포인트로 모든 브로커에 맞춘다
+        try {
+          if (typeof dlSnapDirty106 !== 'undefined') dlSnapDirty106 = true;
+          if (typeof dlMaybeCheckpoint106 === 'function') dlMaybeCheckpoint106();
+        } catch (e) {}
+      } catch (e) {}
+    }
+    setInterval(function () {
+      try {
+        if (typeof dlDeltaClients106 === 'undefined') return;
+        const n = dlDeltaClients106.filter(function (c) { return c.connected; }).length;
+        if (n > dlSeedConnCount138 && Date.now() - dlSeedLast138 > 300000) {
+          if (dlSeedTimer138) clearTimeout(dlSeedTimer138);
+          // retained 수신·병합이 끝난 뒤 심도록 6초 대기
+          dlSeedTimer138 = setTimeout(dlSeedAll138, 6000);
+        }
+        dlSeedConnCount138 = n;
+      } catch (e) {}
+    }, 10000);
   
     // ===== 106) 델타 동기화 A단계 (dual) =====
     let dlDeltaClients106 = [];
